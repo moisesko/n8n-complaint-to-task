@@ -1,0 +1,22 @@
+[
+ {
+  "reservation": "R1001",
+  "room": 202,
+  "message": "The shower only gives cold water."
+ },
+ {
+  "reservation": "R1002",
+  "room": 201,
+  "message": "Nobody changed the towels today."
+ },
+ {
+  "reservation": "R1003",
+  "room": 201,
+  "message": "I cannot open the front door with my code."
+ },
+ {
+  "reservation": "R1004",
+  "room": 201,
+  "message": ""
+ }
+]

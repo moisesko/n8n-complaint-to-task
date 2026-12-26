@@ -1,0 +1,625 @@
+{
+  "name": "Complaint to task",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "complaint",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-01",
+      "name": "Receive complaint",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The reservation system sends the reservation and the room. The guest writes only the message.\nconst body = $json.body || {};\nconst message = typeof body.message === 'string' ? body.message.trim() : '';\nlet reason = '';\nif (!/^R\\d+$/.test(body.reservation || '')) reason = 'no reservation code';\nelse if (!Number.isInteger(body.room)) reason = 'no room number';\nelse if (!message || message.length > 2000) reason = 'message is empty or too long';\nreturn { json: { ok: reason === '', reason, reservation: body.reservation || '', room: body.room || 0, message } };"
+      },
+      "id": "node-02",
+      "name": "Check input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-03",
+      "name": "Input is valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'qwen3.5:4b', stream: false, think: false, format: 'json', options: { temperature: 0 }, messages: [{ role: 'system', content: \"You read a complaint from a hotel guest. Choose one team: maintenance (something broken or unsafe), housekeeping (cleaning, linen, supplies) or reception (keys, arrival, departure, bills). Send only JSON: {\\\"team\\\": \\\"maintenance\\\", \\\"what\\\": \\\"one short sentence with the task\\\"}. If you cannot choose, send {\\\"team\\\": \\\"none\\\", \\\"what\\\": \\\"\\\"}.\" }, { role: 'user', content: $json.message }] }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "node-04",
+      "name": "Ask the model",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const input = $('Check input').item.json;\nconst teams = ['maintenance', 'housekeeping', 'reception'];\nlet team = '', what = '', reason = '';\ntry {\n  const answer = JSON.parse($json.message.content);\n  team = answer.team;\n  what = typeof answer.what === 'string' ? answer.what.trim() : '';\n  if (!teams.includes(team)) reason = 'unknown team';\n  else if (!what) reason = 'no description of the task';\n} catch (error) {\n  reason = 'the answer was not JSON';\n}\n// The room is taken from the input, never from the text or from the model.\nreturn { json: { ok: reason === '', reason, team, what, reservation: input.reservation, room: input.room, message: input.message } };"
+      },
+      "id": "node-05",
+      "name": "Check model answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-06",
+      "name": "Answer is valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.team }}",
+                    "rightValue": "maintenance",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "maintenance"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.team }}",
+                    "rightValue": "housekeeping",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "housekeeping"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c1",
+                    "leftValue": "={{ $json.team }}",
+                    "rightValue": "reception",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reception"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "node-07",
+      "name": "Switch by team",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "tasks_maintenance"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "reservation": "={{ $json.reservation }}",
+            "room": "={{ $json.room }}",
+            "what": "={{ $json.what }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-08",
+      "name": "Save maintenance task",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        40
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "tasks_housekeeping"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "reservation": "={{ $json.reservation }}",
+            "room": "={{ $json.room }}",
+            "what": "={{ $json.what }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-09",
+      "name": "Save housekeeping task",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "tasks_reception"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "reservation": "={{ $json.reservation }}",
+            "room": "={{ $json.room }}",
+            "what": "={{ $json.what }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-10",
+      "name": "Save reception task",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        360
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: \"task saved\" }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-11",
+      "name": "Reply task saved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Every failure arrives here. The first check holds what the guest sent.\nconst input = $('Check input').item.json;\nconst reason = String($json.reason || ($json.error && ($json.error.message || $json.error)) || 'unknown problem');\nreturn { json: { reservation: input.reservation, room: input.room, message: input.message, reason } };"
+      },
+      "id": "node-12",
+      "name": "Describe the problem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "needs_person"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "reservation": "={{ $json.reservation }}",
+            "room": "={{ $json.room }}",
+            "message": "={{ $json.message }}",
+            "reason": "={{ $json.reason }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-13",
+      "name": "Save for a person",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        620
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://example.com/replace-with-your-alert-address",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'A guest complaint needs a person', reservation: $('Describe the problem').item.json.reservation, room: $('Describe the problem').item.json.room, reason: $('Describe the problem').item.json.reason }) }}",
+        "options": {}
+      },
+      "id": "node-14",
+      "name": "Alert a person",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: \"a person has been asked to read it\" }) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "node-15",
+      "name": "Reply needs a person",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        620
+      ]
+    }
+  ],
+  "connections": {
+    "Receive complaint": {
+      "main": [
+        [
+          {
+            "node": "Check input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check input": {
+      "main": [
+        [
+          {
+            "node": "Input is valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input is valid": {
+      "main": [
+        [
+          {
+            "node": "Ask the model",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the model": {
+      "main": [
+        [
+          {
+            "node": "Check model answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check model answer": {
+      "main": [
+        [
+          {
+            "node": "Answer is valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer is valid": {
+      "main": [
+        [
+          {
+            "node": "Switch by team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch by team": {
+      "main": [
+        [
+          {
+            "node": "Save maintenance task",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save housekeeping task",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save reception task",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save maintenance task": {
+      "main": [
+        [
+          {
+            "node": "Reply task saved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save housekeeping task": {
+      "main": [
+        [
+          {
+            "node": "Reply task saved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save reception task": {
+      "main": [
+        [
+          {
+            "node": "Reply task saved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe the problem": {
+      "main": [
+        [
+          {
+            "node": "Save for a person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save for a person": {
+      "main": [
+        [
+          {
+            "node": "Alert a person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert a person": {
+      "main": [
+        [
+          {
+            "node": "Reply needs a person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
